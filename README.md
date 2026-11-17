@@ -9,12 +9,14 @@
 
 # fetch3d
 
+**Your Mac's specs, spinning in 3D, in one C file with no dependencies.** It is neofetch's job, done the donut.c way.
+
 A 3D spinning Apple-logo fetch for macOS. Best of both worlds:
 
 - The rotating 3D ASCII relief style of [areofyl/fetch](https://github.com/areofyl/fetch) (which is Linux-only)
-- Native macOS system info via `sysctl`/Mach APIs, like iFetch — no dependencies, single C file
+- Native macOS system info via `sysctl`/Mach APIs, like iFetch, with no third-party dependencies and a single C file
 
-The Apple logo's characters become a height map, rendered each frame as a rotating shaded 3D relief (donut.c style) in the classic six retro colors, with your live specs beside it: OS, host, kernel, uptime, brew package count, shell, terminal, CPU, GPU, memory, disk, local IP. Memory and uptime refresh live while it spins.
+The Apple logo's characters become a height map, rendered each frame as a rotating shaded 3D relief (donut.c style) in the classic six retro colours, with your live specs beside it.
 
 <!-- datasheet:figure -->
 ## At a glance
@@ -31,50 +33,87 @@ The Apple logo's characters become a height map, rendered each frame as a rotati
 | **Build** | `make && ./fetch3d`; needs only the Xcode Command Line Tools |
 | **Rendering** | Logo characters become a height map, drawn each frame as a shaded rotating 3D relief in six retro colours |
 | **Terminals** | Truecolour in iTerm2, Ghostty, kitty and WezTerm; Terminal.app falls back to 256 colours |
-| **Flags** | `--speed`, `--size`, `--frames`, `--no-info`, `--no-color`, `--rotate-y` |
+| **Shows** | OS, host, kernel, uptime, packages, shell, display, terminal, CPU, GPU, memory, swap, disk, local IP, battery and locale; memory and uptime refresh live |
+| **Flags** | `--speed`, `--size`, `--frames`, `--no-info`, `--no-color`, `--rotate-y`, `-h` |
 <!-- /datasheet:figure -->
 
-## Build & run
+## Quick start
 
 ```sh
-make
-./fetch3d
+make && ./fetch3d      # needs the Xcode Command Line Tools: xcode-select --install
 ```
 
-Press any key or Ctrl-C to stop. Xcode Command Line Tools required (`xcode-select --install` if you don't have them).
+Press any key or Ctrl-C to stop.
+
+## What it shows
+
+OS, host, kernel, uptime, Homebrew package counts (formulae and casks), shell, display, terminal, window manager, theme, CPU (performance and efficiency cores), GPU, memory, swap, disk, local IP, battery and locale, plus two rows of colour swatches. Memory and uptime refresh live every 2 seconds while the logo spins.
 
 ## Install system-wide
 
 ```sh
 sudo make install     # puts fetch3d in /usr/local/bin
+./update.sh           # later: rebuild from source and reinstall (asks for sudo)
+sudo make uninstall   # removes it again
 ```
 
-Or per-user, no sudo: `make && cp fetch3d ~/bin/` (any dir on your PATH).
+Or per-user, no sudo: `make && cp fetch3d ~/bin/` (any directory on your PATH).
 
-## Run on every new terminal
+## Typical application
 
-Add to `~/.zshrc`:
+Run it on every new terminal, for about six seconds, then get your prompt. Add to `~/.zshrc`:
 
 ```sh
-fetch3d --frames 90   # ~6 seconds of spin, then your prompt
+fetch3d --frames 90
+```
+
+A few other ways to use it:
+
+```sh
+fetch3d --no-info                 # just the spinning logo
+fetch3d --rotate-y --speed 0.5    # a slow, pure turntable spin
+fetch3d --no-color --frames 1     # one monochrome frame, then stop
 ```
 
 ## Options
 
 | Flag | Effect |
 |---|---|
-| `-s, --speed <f>` | rotation speed (default 1.0) |
-| `--size <f>` | logo scale |
+| `-s, --speed <f>` | rotation speed (default 1.0; zero or less falls back to 1.0) |
+| `--size <f>` | logo scale (default 1.0; allowed above 0.1 up to 3.0, otherwise 1.0) |
 | `--frames <n>` | stop after n frames |
 | `--no-info` | logo only |
 | `--no-color` | monochrome |
 | `--rotate-y` | pure Y-axis spin, no wobble |
+| `-h, --help` | print the flag list |
 
-## Notes
+## Absolute maximum ratings
 
-- Truecolor terminals (iTerm2, Ghostty, kitty, WezTerm) get exact colors; Terminal.app falls back to 256-color automatically.
-- Tested: renderer + Linux info path compiled and run; macOS info path syntax-checked against stub headers. If anything misbehaves on your Mac, run `cc -O2 -Wall -o fetch3d fetch3d.c -lm` and send me the errors.
+| Parameter | Limit |
+|---|---|
+| Dependencies | 0 (just libm and, on macOS, the CoreGraphics framework that ships with the system) |
+| Source files | 1 |
+| `--size` | 3.0 |
+| `--speed` | no maximum (you will get dizzy) |
+| Colours | truecolour where the terminal has it, otherwise 256 |
+
+## Errata
+
+* Truecolour terminals (iTerm2, Ghostty, kitty, WezTerm) get exact colours; Terminal.app falls back to 256 colours automatically.
+* On macOS the build links the CoreGraphics framework (the `Makefile` does this for you). A hand-typed `cc -O2 -o fetch3d fetch3d.c -lm` will fail to link there; add `-framework CoreGraphics`.
+* Built and run on an Apple Silicon Mac (macOS 27). Intel Macs and older macOS versions are untested.
+* On Linux the program builds as a test aid and shows only a handful of fields (OS, kernel, uptime, memory, disk, IP).
 
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+<!-- datasheet:footer -->
+---
+
+<p align="center">
+  <a href="https://github.com/S-k404/study-copilot">&larr; U12 study-copilot</a> &middot;
+  <a href="https://github.com/S-k404/S-k404">SK-404 index</a> &middot;
+  <a href="https://github.com/S-k404/ascii-dino">U14 ascii-dino &rarr;</a>
+</p>
+<!-- /datasheet:footer -->

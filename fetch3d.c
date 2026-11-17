@@ -6,9 +6,9 @@
  *   - native macOS system info like iFetch, via sysctl/mach (no deps)
  *
  * Original implementation inspired by donut.c and areofyl/fetch's
- * char-density-as-heightmap idea. Single file, libm only.
+ * char-density-as-heightmap idea. Single file, no third-party dependencies.
  *
- * build:   cc -O2 -o fetch3d fetch3d.c -lm
+ * build:   make   (or: cc -O2 -o fetch3d fetch3d.c -lm -framework CoreGraphics; Linux: leave off the framework)
  * run:     ./fetch3d            (any key or Ctrl-C stops)
  * flags:   -s <f> speed | --frames <n> | --size <f> | --no-info
  *          --no-color | --rotate-y | -h
