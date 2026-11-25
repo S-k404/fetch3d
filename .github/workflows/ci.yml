@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (POSIX)
+        if: runner.os != 'Windows'
+        run: |
+          make
+          ./fetch3d --help
+          ./fetch3d --frames 2 --no-color
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\build.ps1
+          .\fetch3d.exe --help
+          .\fetch3d.exe --frames 2 --no-color

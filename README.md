@@ -30,17 +30,26 @@ The Apple logo's characters become a height map, rendered each frame as a rotati
 
 | Characteristic | Detail |
 | --- | --- |
-| **Build** | `make && ./fetch3d`; needs only the Xcode Command Line Tools |
+| **Build** | `make && ./fetch3d` (macOS/Linux) or `.\build.ps1 && .\fetch3d.exe` (Windows 11); single C file, no third-party deps |
 | **Rendering** | Logo characters become a height map, drawn each frame as a shaded rotating 3D relief in six retro colours |
-| **Terminals** | Truecolour in iTerm2, Ghostty, kitty and WezTerm; Terminal.app falls back to 256 colours |
-| **Shows** | OS, host, kernel, uptime, packages, shell, display, terminal, CPU, GPU, memory, swap, disk, local IP, battery and locale; memory and uptime refresh live |
+| **Terminals** | Truecolour in Windows Terminal, iTerm2, Ghostty, kitty and WezTerm; Terminal.app falls back to 256 colours |
+| **Shows** | OS, host, kernel, uptime, packages (macOS), shell, display, terminal, CPU, GPU, memory, swap (macOS), disk, local IP, battery and locale |
 | **Flags** | `--speed`, `--size`, `--frames`, `--no-info`, `--no-color`, `--rotate-y`, `-h` |
 <!-- /datasheet:figure -->
 
 ## Quick start
 
+**macOS / Linux:**
+
 ```sh
-make && ./fetch3d      # needs the Xcode Command Line Tools: xcode-select --install
+make && ./fetch3d      # needs the Xcode Command Line Tools on macOS: xcode-select --install
+```
+
+**Windows 11 (PowerShell — MSVC `cl`, MinGW `gcc`, or `clang`):**
+
+```powershell
+.\build.ps1
+.\fetch3d.exe
 ```
 
 Press any key or Ctrl-C to stop.

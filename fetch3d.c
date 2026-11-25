@@ -3,13 +3,13 @@
  *
  * Best of both worlds:
  *   - the rotating 3D ASCII relief of areofyl/fetch (Linux-only, ISC)
- *   - native macOS system info like iFetch, via sysctl/mach (no deps)
+ *   - native macOS system info via sysctl/mach and Windows 11 via Win32/Registry (no deps)
  *
  * Original implementation inspired by donut.c and areofyl/fetch's
  * char-density-as-heightmap idea. Single file, no third-party dependencies.
  *
- * build:   make   (or: cc -O2 -o fetch3d fetch3d.c -lm -framework CoreGraphics; Linux: leave off the framework)
- * run:     ./fetch3d            (any key or Ctrl-C stops)
+ * build:   make   (macOS/Linux) or .\build.ps1 (Windows 11)
+ * run:     ./fetch3d  (or .\fetch3d.exe on Windows; any key or Ctrl-C stops)
  * flags:   -s <f> speed | --frames <n> | --size <f> | --no-info
  *          --no-color | --rotate-y | -h
  */
@@ -17,9 +17,28 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <string.h>
 #include <math.h>
 #include <time.h>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <iphlpapi.h>
+#include <windows.h>
+#include <conio.h>
+#include <io.h>
+#ifdef _MSC_VER
+#pragma comment(lib, "ws2_32.lib")
+#pragma comment(lib, "iphlpapi.lib")
+#pragma comment(lib, "user32.lib")
+#pragma comment(lib, "advapi32.lib")
+#endif
+#else
 #include <unistd.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -31,6 +50,7 @@
 #include <ifaddrs.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#endif
 
 #ifdef __APPLE__
 #include <sys/types.h>
@@ -39,9 +59,23 @@
 #include <sys/mount.h>
 #include <mach/mach.h>
 #include <CoreGraphics/CoreGraphics.h>
-#else
+#elif !defined(_WIN32)
 #include <sys/sysinfo.h>
 #include <sys/statvfs.h>
+#endif
+
+#ifdef _WIN32
+static int is_tty_stdout(void) { return _isatty(_fileno(stdout)); }
+static void write_stdout(const char *buf, size_t len) {
+    (void)_write(_fileno(stdout), buf, (unsigned int)len);
+}
+static void sleep_frame_ms(int ms) { Sleep((DWORD)ms); }
+#else
+static int is_tty_stdout(void) { return isatty(STDOUT_FILENO); }
+static void write_stdout(const char *buf, size_t len) {
+    (void)!write(STDOUT_FILENO, buf, len);
+}
+static void sleep_frame_ms(int ms) { usleep((useconds_t)ms * 1000u); }
 #endif
 
 /* ------------------------------------------------------------------ */
@@ -81,7 +115,9 @@ static char band_esc[6][32];
 
 static void init_colors(void) {
     const char *ct = getenv("COLORTERM");
-    int tc = ct && (strstr(ct, "truecolor") || strstr(ct, "24bit"));
+    const char *wt = getenv("WT_SESSION");
+    int tc = (ct && (strstr(ct, "truecolor") || strstr(ct, "24bit"))) ||
+             (wt && wt[0]);
     int b;
     for (b = 0; b < 6; b++) {
         if (tc)
@@ -264,7 +300,7 @@ static void add_sep(void) {
     ninfo++;
 }
 
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
 static const char *pct_esc(double p) {
     if (!g_color) return "";
     if (p >= 85) return "\x1b[31m";
@@ -297,6 +333,18 @@ static void fmt_uptime(long secs, char *out, size_t n) {
 }
 
 static void get_title(void) {
+#ifdef _WIN32
+    char user_buf[64] = {0};
+    DWORD ulen = (DWORD)sizeof(user_buf);
+    DWORD hlen = (DWORD)sizeof(g_host);
+    const char *u = getenv("USERNAME");
+    if (u && u[0])
+        snprintf(g_user, sizeof(g_user), "%s", u);
+    else if (GetUserNameA(user_buf, &ulen) && user_buf[0])
+        snprintf(g_user, sizeof(g_user), "%s", user_buf);
+    if (!GetComputerNameA(g_host, &hlen))
+        snprintf(g_host, sizeof(g_host), "win11");
+#else
     const char *u = getenv("USER");
     char *dot;
     if (u) snprintf(g_user, sizeof(g_user), "%s", u);
@@ -304,6 +352,7 @@ static void get_title(void) {
     g_host[sizeof(g_host) - 1] = 0;
     dot = strchr(g_host, '.');
     if (dot) *dot = 0;
+#endif
 }
 
 #ifdef __APPLE__
@@ -319,6 +368,63 @@ static int count_dir(const char *path) {
 }
 #endif
 
+#ifdef _WIN32
+static void get_local_ip(char *out, size_t n) {
+    ULONG buflen = 16384;
+    IP_ADAPTER_ADDRESSES *addrs = (IP_ADAPTER_ADDRESSES *)malloc(buflen);
+    IP_ADAPTER_ADDRESSES *a;
+    ULONG rc;
+    out[0] = 0;
+    if (!addrs) return;
+    rc = GetAdaptersAddresses(AF_INET,
+                              GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST |
+                                  GAA_FLAG_SKIP_DNS_SERVER,
+                              NULL, addrs, &buflen);
+    if (rc == ERROR_BUFFER_OVERFLOW) {
+        IP_ADAPTER_ADDRESSES *bigger = (IP_ADAPTER_ADDRESSES *)realloc(addrs, buflen);
+        if (!bigger) { free(addrs); return; }
+        addrs = bigger;
+        rc = GetAdaptersAddresses(AF_INET,
+                                  GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST |
+                                      GAA_FLAG_SKIP_DNS_SERVER,
+                                  NULL, addrs, &buflen);
+    }
+    if (rc != NO_ERROR) { free(addrs); return; }
+    for (a = addrs; a; a = a->Next) {
+        IP_ADAPTER_UNICAST_ADDRESS *u;
+        if (a->OperStatus != IfOperStatusUp ||
+            a->IfType == IF_TYPE_SOFTWARE_LOOPBACK)
+            continue;
+        for (u = a->FirstUnicastAddress; u; u = u->Next) {
+            if (u->Address.lpSockaddr &&
+                u->Address.lpSockaddr->sa_family == AF_INET) {
+                struct sockaddr_in *sa =
+                    (struct sockaddr_in *)u->Address.lpSockaddr;
+                char ip[64] = {0}, ifname[64] = {0};
+                if (!inet_ntop(AF_INET, &sa->sin_addr, ip, sizeof(ip)))
+                    continue;
+                if (strncmp(ip, "169.254.", 8) == 0 ||
+                    strncmp(ip, "127.", 4) == 0)
+                    continue;
+                if (a->FriendlyName) {
+                    WideCharToMultiByte(CP_UTF8, 0, a->FriendlyName, -1,
+                                        ifname, (int)sizeof(ifname), NULL, NULL);
+                }
+                if (u->OnLinkPrefixLength > 0 && ifname[0])
+                    snprintf(out, n, "%s/%u (%s)", ip,
+                             (unsigned)u->OnLinkPrefixLength, ifname);
+                else if (ifname[0])
+                    snprintf(out, n, "%s (%s)", ip, ifname);
+                else
+                    snprintf(out, n, "%s", ip);
+                free(addrs);
+                return;
+            }
+        }
+    }
+    free(addrs);
+}
+#else
 static void get_local_ip(char *out, size_t n) {
     struct ifaddrs *ifs = NULL, *p;
     out[0] = 0;
@@ -344,6 +450,7 @@ static void get_local_ip(char *out, size_t n) {
     }
     freeifaddrs(ifs);
 }
+#endif
 
 /* run a command, grab first output line, trimmed; empty string on failure */
 #ifdef __APPLE__
@@ -622,6 +729,197 @@ static void gather_info(void) {
     s_init = 1;
 }
 
+#elif defined(_WIN32)
+
+static void reg_str(HKEY root, const char *subkey, const char *val,
+                    char *out, DWORD n) {
+    HKEY hk = NULL;
+    DWORD type = 0, sz = n;
+    out[0] = 0;
+    if (RegOpenKeyExA(root, subkey, 0, KEY_READ, &hk) == ERROR_SUCCESS) {
+        if (RegQueryValueExA(hk, val, NULL, &type, (LPBYTE)out, &sz) == ERROR_SUCCESS &&
+            (type == REG_SZ || type == REG_EXPAND_SZ) && n > 0) {
+            out[n - 1] = 0;
+        } else {
+            out[0] = 0;
+        }
+        RegCloseKey(hk);
+    }
+}
+
+static int reg_dword(HKEY root, const char *subkey, const char *val, DWORD *out) {
+    HKEY hk = NULL;
+    DWORD type = 0, sz = sizeof(DWORD);
+    int ok = 0;
+    if (RegOpenKeyExA(root, subkey, 0, KEY_READ, &hk) == ERROR_SUCCESS) {
+        if (RegQueryValueExA(hk, val, NULL, &type, (LPBYTE)out, &sz) == ERROR_SUCCESS &&
+            type == REG_DWORD) {
+            ok = 1;
+        }
+        RegCloseKey(hk);
+    }
+    return ok;
+}
+
+static const char *win_arch_name(WORD arch) {
+    switch (arch) {
+    case PROCESSOR_ARCHITECTURE_AMD64: return "x64";
+    case PROCESSOR_ARCHITECTURE_ARM64: return "arm64";
+    case PROCESSOR_ARCHITECTURE_INTEL: return "x86";
+    default: return "unknown";
+    }
+}
+
+static void gather_info(void) {
+    char prod[96], dispv[48], build[32], cpu[128], b1[96], b2[96];
+    DWORD ubr = 0, light_theme = 1;
+    SYSTEM_INFO nsi;
+    MEMORYSTATUSEX ms;
+    DEVMODEA dm;
+    DISPLAY_DEVICEA dd;
+    ULARGE_INTEGER avail, total;
+    SYSTEM_POWER_STATUS sps;
+
+    ninfo = 0;
+    get_title();
+    GetNativeSystemInfo(&nsi);
+
+    reg_str(HKEY_LOCAL_MACHINE,
+            "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
+            "ProductName", prod, (DWORD)sizeof(prod));
+    reg_str(HKEY_LOCAL_MACHINE,
+            "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
+            "DisplayVersion", dispv, (DWORD)sizeof(dispv));
+    reg_str(HKEY_LOCAL_MACHINE,
+            "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
+            "CurrentBuildNumber", build, (DWORD)sizeof(build));
+    reg_dword(HKEY_LOCAL_MACHINE,
+              "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
+              "UBR", &ubr);
+
+    if (atoi(build) >= 22000 && strncmp(prod, "Windows 10", 10) == 0) {
+        char fixed[96];
+        snprintf(fixed, sizeof(fixed), "Windows 11%s", prod + 10);
+        snprintf(prod, sizeof(prod), "%s", fixed);
+    }
+    if (!prod[0]) snprintf(prod, sizeof(prod), "Windows");
+    if (dispv[0] && build[0])
+        add_info("OS", "%s %s (%s.%lu) %s", prod, dispv, build,
+                 (unsigned long)ubr, win_arch_name(nsi.wProcessorArchitecture));
+    else if (build[0])
+        add_info("OS", "%s (Build %s) %s", prod, build,
+                 win_arch_name(nsi.wProcessorArchitecture));
+    else
+        add_info("OS", "%s %s", prod, win_arch_name(nsi.wProcessorArchitecture));
+
+    add_info("Kernel", "Windows NT Build %s.%lu",
+             build[0] ? build : "?", (unsigned long)ubr);
+
+    fmt_uptime((long)(GetTickCount64() / 1000ULL), b1, sizeof(b1));
+    add_info("Uptime", "%s", b1);
+
+    add_sep();
+
+    add_info("Shell", "%s", getenv("PSModulePath") ? "PowerShell" : "cmd.exe");
+
+    memset(&dm, 0, sizeof(dm));
+    dm.dmSize = sizeof(dm);
+    if (EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &dm) && dm.dmPelsWidth > 0) {
+        if (dm.dmDisplayFrequency > 0)
+            add_info("Display", "%lux%lu @ %lu Hz",
+                     (unsigned long)dm.dmPelsWidth,
+                     (unsigned long)dm.dmPelsHeight,
+                     (unsigned long)dm.dmDisplayFrequency);
+        else
+            add_info("Display", "%lux%lu",
+                     (unsigned long)dm.dmPelsWidth,
+                     (unsigned long)dm.dmPelsHeight);
+    }
+
+    if (getenv("WT_SESSION"))
+        add_info("Terminal", "Windows Terminal");
+    else if (getenv("TERM_PROGRAM"))
+        add_info("Terminal", "%s", getenv("TERM_PROGRAM"));
+    else if (getenv("TERM"))
+        add_info("Terminal", "%s", getenv("TERM"));
+
+    add_info("WM", "Desktop Window Manager");
+    if (reg_dword(HKEY_CURRENT_USER,
+                  "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                  "AppsUseLightTheme", &light_theme)) {
+        add_info("Theme", "%s", light_theme ? "Light" : "Dark");
+    }
+
+    add_sep();
+
+    reg_str(HKEY_LOCAL_MACHINE,
+            "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",
+            "ProcessorNameString", cpu, (DWORD)sizeof(cpu));
+    {
+        char *trim = cpu;
+        SYSTEM_INFO si;
+        GetSystemInfo(&si);
+        while (*trim == ' ') trim++;
+        if (trim[0])
+            add_info("CPU", "%s (%lu)", trim, (unsigned long)si.dwNumberOfProcessors);
+        else
+            add_info("CPU", "%s (%lu threads)",
+                     win_arch_name(nsi.wProcessorArchitecture),
+                     (unsigned long)si.dwNumberOfProcessors);
+    }
+
+    memset(&dd, 0, sizeof(dd));
+    dd.cb = sizeof(dd);
+    if (EnumDisplayDevicesA(NULL, 0, &dd, 0) && dd.DeviceString[0])
+        add_info("GPU", "%s", dd.DeviceString);
+
+    memset(&ms, 0, sizeof(ms));
+    ms.dwLength = sizeof(ms);
+    if (GlobalMemoryStatusEx(&ms) && ms.ullTotalPhys > 0) {
+        double tot = (double)ms.ullTotalPhys;
+        double used = (double)(ms.ullTotalPhys - ms.ullAvailPhys);
+        double p = 100.0 * used / tot;
+        fmt_bytes(used, b1, sizeof(b1));
+        fmt_bytes(tot, b2, sizeof(b2));
+        add_info("Memory", "%s / %s %s(%.0f%%)%s", b1, b2, pct_esc(p), p, PCT_END);
+    }
+
+    if (GetDiskFreeSpaceExA("C:\\", &avail, &total, NULL) && total.QuadPart > 0) {
+        char fsname[32] = {0};
+        double tot = (double)total.QuadPart;
+        double used = tot - (double)avail.QuadPart;
+        double p = 100.0 * used / tot;
+        fmt_bytes(used, b1, sizeof(b1));
+        fmt_bytes(tot, b2, sizeof(b2));
+        if (GetVolumeInformationA("C:\\", NULL, 0, NULL, NULL, NULL,
+                                  fsname, (DWORD)sizeof(fsname)) && fsname[0])
+            add_info("Disk (C:)", "%s / %s %s(%.0f%%)%s - %s",
+                     b1, b2, pct_esc(p), p, PCT_END, fsname);
+        else
+            add_info("Disk (C:)", "%s / %s %s(%.0f%%)%s",
+                     b1, b2, pct_esc(p), p, PCT_END);
+    }
+
+    add_sep();
+
+    get_local_ip(b1, sizeof(b1));
+    if (b1[0]) add_info("Local IP", "%s", b1);
+
+    if (GetSystemPowerStatus(&sps) && sps.BatteryFlag != 128 && sps.BatteryLifePercent <= 100) {
+        int pct = (int)sps.BatteryLifePercent;
+        const char *st = sps.ACLineStatus == 1
+                             ? ((sps.BatteryFlag & 8) ? " [Charging]" : " [AC Power]")
+                             : " [Discharging]";
+        add_info("Battery", "%s%d%%%s%s",
+                 g_color ? (pct >= 60 ? "\x1b[32m" : pct >= 30 ? "\x1b[33m" : "\x1b[31m") : "",
+                 pct, g_color ? "\x1b[0m" : "", st);
+    }
+
+    add_info("", "");
+    add_pal(1);
+    add_pal(2);
+}
+
 #else /* Linux test build */
 
 static void gather_info(void) {
@@ -667,13 +965,60 @@ static void gather_info(void) {
 /* ------------------------------------------------------------------ */
 /* terminal                                                            */
 
+#ifdef _WIN32
+static DWORD saved_out_mode = 0;
+static int out_mode_saved = 0;
+static HANDLE h_stdout = INVALID_HANDLE_VALUE;
+
+static void win_enable_vt(void) {
+    DWORD mode = 0;
+    SetConsoleOutputCP(65001);
+    h_stdout = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (h_stdout != INVALID_HANDLE_VALUE && GetConsoleMode(h_stdout, &mode)) {
+        if (!out_mode_saved) {
+            saved_out_mode = mode;
+            out_mode_saved = 1;
+        }
+        SetConsoleMode(h_stdout, mode | 0x0004);
+    }
+}
+
+static void term_restore(void) {
+    write_stdout("\x1b[?25h\x1b[?1049l", 14);
+    if (out_mode_saved && h_stdout != INVALID_HANDLE_VALUE)
+        SetConsoleMode(h_stdout, saved_out_mode);
+}
+
+static BOOL WINAPI on_ctrl_event(DWORD type) {
+    (void)type;
+    term_restore();
+    ExitProcess(0);
+    return TRUE;
+}
+
+static void term_setup(void) {
+    win_enable_vt();
+    atexit(term_restore);
+    SetConsoleCtrlHandler(on_ctrl_event, TRUE);
+    write_stdout("\x1b[?1049h\x1b[?25l", 14);
+}
+
+static int key_pressed(void) {
+    if (!_isatty(_fileno(stdin))) return 0;
+    if (_kbhit()) {
+        (void)_getch();
+        return 1;
+    }
+    return 0;
+}
+#else
 static struct termios saved_tio;
 static int tio_saved = 0;
 
 static void term_restore(void) {
     if (tio_saved) tcsetattr(STDIN_FILENO, TCSANOW, &saved_tio);
     /* show cursor, leave alt screen */
-    (void)!write(STDOUT_FILENO, "\x1b[?25h\x1b[?1049l", 14);
+    write_stdout("\x1b[?25h\x1b[?1049l", 14);
 }
 
 static void on_signal(int sig) {
@@ -696,13 +1041,14 @@ static void term_setup(void) {
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
     /* alt screen, hide cursor */
-    (void)!write(STDOUT_FILENO, "\x1b[?1049h\x1b[?25l", 14);
+    write_stdout("\x1b[?1049h\x1b[?25l", 14);
 }
 
 static int key_pressed(void) {
     char c;
     return read(STDIN_FILENO, &c, 1) == 1;
 }
+#endif
 
 /* ------------------------------------------------------------------ */
 /* renderer                                                            */
@@ -751,7 +1097,10 @@ int main(int argc, char **argv) {
     build_points(scale);
     gather_info();
 
-    int interactive = isatty(STDOUT_FILENO);
+    int interactive = is_tty_stdout();
+#ifdef _WIN32
+    win_enable_vt();
+#endif
     if (interactive) term_setup();
 
     static double zb[MAXH][MAXW];
@@ -898,11 +1247,11 @@ int main(int argc, char **argv) {
                 }
                 o += sprintf(o, "\x1b[K\n");
             }
-            (void)!write(STDOUT_FILENO, out, (size_t)(o - out));
+            write_stdout(out, (size_t)(o - out));
         }
 
         frame++;
-        usleep(66000);
+        sleep_frame_ms(66);
     }
 
     return 0;
