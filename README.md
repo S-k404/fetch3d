@@ -56,9 +56,11 @@ Press any key or Ctrl-C to stop.
 
 ## What it shows
 
-OS, host, kernel, uptime, Homebrew package counts (formulae and casks), shell, display, terminal, window manager, theme, CPU (performance and efficiency cores), GPU, memory, swap, disk, local IP, battery and locale, plus two rows of colour swatches. Memory and uptime refresh live every 2 seconds while the logo spins.
+OS (macOS version or Windows 11 build/edition), host, kernel, uptime, package counts, shell, display, terminal, window manager, theme, CPU (performance and efficiency cores), GPU, memory, swap, disk, local IP, battery and locale, plus two rows of colour swatches. Memory and uptime refresh live every 2 seconds while the logo spins.
 
 ## Install system-wide
+
+**macOS / Linux:**
 
 ```sh
 sudo make install     # puts fetch3d in /usr/local/bin
@@ -68,11 +70,29 @@ sudo make uninstall   # removes it again
 
 Or per-user, no sudo: `make && cp fetch3d ~/bin/` (any directory on your PATH).
 
+**Windows 11 (PowerShell):**
+
+```powershell
+.\build.ps1
+# Copy fetch3d.exe to ~/.local/bin or any folder on your PATH:
+Copy-Item fetch3d.exe "$HOME\.local\bin\"
+```
+
 ## Typical application
 
-Run it on every new terminal, for about six seconds, then get your prompt. Add to `~/.zshrc`:
+Run it on every new terminal, for about six seconds, then get your prompt.
+
+**macOS / Linux (`~/.zshrc`):**
 
 ```sh
+fetch3d --frames 90
+```
+
+**Windows 11 (PowerShell `$PROFILE`):**
+
+Add to your `$PROFILE` (e.g. `notepad $PROFILE`):
+
+```powershell
 fetch3d --frames 90
 ```
 
@@ -100,7 +120,7 @@ fetch3d --no-color --frames 1     # one monochrome frame, then stop
 
 | Parameter | Limit |
 |---|---|
-| Dependencies | 0 (just libm and, on macOS, the CoreGraphics framework that ships with the system) |
+| Dependencies | 0 (just libm and CoreGraphics on macOS; standard system libraries on Windows: ws2_32, iphlpapi, user32, advapi32) |
 | Source files | 1 |
 | `--size` | 3.0 |
 | `--speed` | no maximum (you will get dizzy) |
@@ -108,10 +128,9 @@ fetch3d --no-color --frames 1     # one monochrome frame, then stop
 
 ## Errata
 
-* Truecolour terminals (iTerm2, Ghostty, kitty, WezTerm) get exact colours; Terminal.app falls back to 256 colours automatically.
+* Truecolour terminals (Windows Terminal, iTerm2, Ghostty, kitty, WezTerm) get exact colours; Terminal.app falls back to 256 colours automatically.
 * On macOS the build links the CoreGraphics framework (the `Makefile` does this for you). A hand-typed `cc -O2 -o fetch3d fetch3d.c -lm` will fail to link there; add `-framework CoreGraphics`.
-* Built and run on an Apple Silicon Mac (macOS 27). Intel Macs and older macOS versions are untested.
-* On Linux the program builds as a test aid and shows only a handful of fields (OS, kernel, uptime, memory, disk, IP).
+* Built for macOS (Apple Silicon and Intel) and Windows 11 (MSVC `cl`, MinGW `gcc`, or `clang`). On Linux the program builds as a test aid and shows a subset of fields.
 
 ## License
 
