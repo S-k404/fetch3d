@@ -2,19 +2,19 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg">
-    <img src=".github/assets/banner-light.svg" alt="fetch3d: A 3D spinning Apple-logo system fetch for macOS, in one dependency-free C file using sysctl and Mach APIs." width="100%">
+    <img src=".github/assets/banner-light.svg" alt="fetch3d: A 3D spinning Apple-logo system fetch for macOS, Linux and Windows 11, in one dependency-free C file using native OS APIs." width="100%">
   </picture>
 </p>
 <!-- /datasheet:banner -->
 
 # fetch3d
 
-**Your Mac's specs, spinning in 3D, in one C file with no dependencies.** It is neofetch's job, done the donut.c way.
+**Your computer's specs, spinning in 3D, in one C file with no dependencies.** It is neofetch's job, done the donut.c way.
 
-A 3D spinning Apple-logo fetch for macOS. Best of both worlds:
+A 3D spinning Apple-logo fetch for macOS, Linux and Windows 11. Best of both worlds:
 
 - The rotating 3D ASCII relief style of [areofyl/fetch](https://github.com/areofyl/fetch) (which is Linux-only)
-- Native macOS system info via `sysctl`/Mach APIs, like iFetch, with no third-party dependencies and a single C file
+- Native system info, like iFetch (`sysctl`/Mach on macOS, `sysinfo` and `/proc` on Linux, the Win32 API on Windows), with no third-party dependencies and a single C file
 
 The Apple logo's characters become a height map, rendered each frame as a rotating shaded 3D relief (donut.c style) in the classic six retro colours, with your live specs beside it.
 
